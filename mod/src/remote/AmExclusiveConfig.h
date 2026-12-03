@@ -103,7 +103,7 @@ inline json ReadFullAmExclusiveConfig() {
     int timer100ns = ReadIniIntW(L"local", L"timer_100ns", 5000);
     int dedicatedCore = ReadIniIntW(L"local", L"dedicated_core", 1);
     int processPriority = ReadIniIntW(L"local", L"process_priority", 0);
-    int disableThreadBoost = ReadIniIntW(L"local", L"disable_thread_boost", 1);
+    int disableThreadBoost = ReadIniIntW(L"local", L"disable_thread_boost", 0);
     int largePages = ReadIniIntW(L"local", L"large_pages", 1);
     int maxQueueBlocks = ReadIniIntW(L"local", L"max_queue_blocks", 4096);
     bool systemTiming = (timer100ns != 0 || dedicatedCore != 0 || largePages != 0);
@@ -250,7 +250,10 @@ inline bool SaveFullAmExclusiveConfig(const json& update) {
                 WriteIniTextW(L"local", L"timer_100ns", sys ? L"5000" : L"0");
                 WriteIniTextW(L"local", L"dedicated_core", sys ? L"1" : L"0");
                 WriteIniTextW(L"local", L"large_pages", sys ? L"1" : L"0");
-                WriteIniTextW(L"local", L"disable_thread_boost", L"1");
+            }
+            if (loc.contains("disable_thread_boost")) {
+                int v = loc["disable_thread_boost"].is_boolean() ? (loc["disable_thread_boost"].get<bool>() ? 1 : 0) : loc["disable_thread_boost"].get<int>();
+                WriteIniTextW(L"local", L"disable_thread_boost", std::to_wstring(v ? 1 : 0));
             }
             if (loc.contains("process_priority")) {
                 WriteIniTextW(L"local", L"process_priority", std::to_wstring(loc["process_priority"].get<int>()));

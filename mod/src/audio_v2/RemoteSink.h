@@ -191,6 +191,7 @@ private:
     bool Receive(HostMessage& message) noexcept;
     bool Request(HostMessage& message) noexcept;
     HRESULT OpenFallback(const AudioSinkOpenParams& params) noexcept;
+    void StopPump() noexcept;
     void Disconnect() noexcept;
 
     AudioSinkOpenParams params_{};

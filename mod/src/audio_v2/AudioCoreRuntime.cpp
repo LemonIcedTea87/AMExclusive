@@ -2289,13 +2289,18 @@ void AudioCoreRuntime::TryResumePausedSinkLocked(bool requireFreshProducer) noex
     if (!terminal && (!graphStarted_ || !nativeStarted_)) return;
     const auto reserve = std::max<std::uint64_t>(requiredPrebufferFrames_,
         NativePumpLowWaterFrames(graphRate_));
+    const auto availableFrames =
+        coordinator_.PendingSourceFrames() +
+        (coordinator_.SinkKind() == AudioSinkKind::Remote
+            ? coordinator_.SinkStats().bufferedFrames
+            : 0);
     // A known producer tail must still run without waiting for more media;
     // the provisional streaming EOF can precede the native Stop that seals it.
     if (!terminal &&
         streamingEofCandidateConverter_.load(std::memory_order_acquire) !=
             boundConverter_.load(std::memory_order_acquire) &&
         ((resumeProducerPending_ && tap_.Stats().acceptedFrames == resumeProducerFrames_) ||
-         coordinator_.PendingSourceFrames() < reserve)) {
+         availableFrames < reserve)) {
         resumePrebufferPending_ = true;
         return;
     }

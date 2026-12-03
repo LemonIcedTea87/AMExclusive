@@ -79,6 +79,7 @@ HRESULT AsioExclusiveSink::Open(const AudioSinkOpenParams& params) noexcept {
     endOfStreamComplete_.store(false, std::memory_order_release);
     eosCallbacksRemaining_.store(0, std::memory_order_release);
     running_.store(false, std::memory_order_release);
+    driverStarted_ = false;
     appliedSampleRate_.store(0, std::memory_order_release);
 
     if (!IsValidFormat(format_)) {
@@ -361,6 +362,15 @@ HRESULT AsioExclusiveSink::Start(IIntegerPcmSource& source) noexcept {
     eosCallbacksRemaining_.store(0, std::memory_order_release);
     resumeBlocked_.store(false, std::memory_order_release);
     g_activeSink.store(this, std::memory_order_release);
+    if (driverStarted_ && SUCCEEDED(lastError_.load(std::memory_order_acquire))) {
+        running_.store(true, std::memory_order_release);
+        state_.store(AudioSinkState::Running, std::memory_order_release);
+        return finish(S_OK);
+    }
+    if (driverStarted_) {
+        (void)driver_->stop();
+        driverStarted_ = false;
+    }
     running_.store(true, std::memory_order_release);
 
     auto started = driver_->start();
@@ -374,6 +384,7 @@ HRESULT AsioExclusiveSink::Start(IIntegerPcmSource& source) noexcept {
     }
     if (started != asio::ASE_OK) {
         running_.store(false, std::memory_order_release);
+        driverStarted_ = false;
         g_activeSink.store(nullptr, std::memory_order_release);
         source_ = nullptr;
         RecordError(HResultFromAsio(started));
@@ -381,6 +392,7 @@ HRESULT AsioExclusiveSink::Start(IIntegerPcmSource& source) noexcept {
         return finish(HResultFromAsio(started));
     }
 
+    driverStarted_ = true;
     state_.store(AudioSinkState::Running, std::memory_order_release);
     NotifyLifecycle(AudioSinkLifecycleEvent::AsioStarted, S_OK);
     return finish(S_OK);
@@ -388,21 +400,27 @@ HRESULT AsioExclusiveSink::Start(IIntegerPcmSource& source) noexcept {
 
 void AsioExclusiveSink::Stop() noexcept {
     const auto current = state_.load(std::memory_order_acquire);
-    if (current != AudioSinkState::Running && !running_.load(std::memory_order_acquire)) return;
+    if (current != AudioSinkState::Running &&
+        !running_.load(std::memory_order_acquire) &&
+        !driverStarted_) {
+        return;
+    }
     NotifyLifecycle(AudioSinkLifecycleEvent::StopEnter, S_OK);
 
     HRESULT lifecycleResult = S_OK;
     running_.store(false, std::memory_order_release);
     g_activeSink.store(nullptr, std::memory_order_release);
     source_ = nullptr;
-    if (driver_) {
+    if (driver_ && driverStarted_) {
         const auto stopped = driver_->stop();
+        driverStarted_ = false;
         NotifyLifecycle(AudioSinkLifecycleEvent::AsioStopped, HResultFromAsio(stopped));
         if (stopped != asio::ASE_OK && stopped != asio::ASE_NotPresent) {
             RecordError(HResultFromAsio(stopped));
             lifecycleResult = HResultFromAsio(stopped);
         }
     }
+    driverStarted_ = false;
     waitingForSource_.store(false, std::memory_order_release);
     resumeBlocked_.store(false, std::memory_order_release);
     if (current != AudioSinkState::Faulted) {
@@ -412,9 +430,16 @@ void AsioExclusiveSink::Stop() noexcept {
 }
 
 void AsioExclusiveSink::Pause() noexcept {
-    // ASIO has no pause state: stopping the transport leaves the buffers and
-    // the negotiated sample rate intact, so Start() can resume this generation.
-    Stop();
+    if (state_.load(std::memory_order_acquire) != AudioSinkState::Running &&
+        !running_.load(std::memory_order_acquire)) {
+        return;
+    }
+    // Keep the ASIO transport running and feed digital silence while paused so
+    // USB DACs retain their sample-rate lock and resume cleanly without relock delay.
+    running_.store(false, std::memory_order_release);
+    waitingForSource_.store(false, std::memory_order_release);
+    resumeBlocked_.store(false, std::memory_order_release);
+    state_.store(AudioSinkState::Open, std::memory_order_release);
 }
 
 void AsioExclusiveSink::Close() noexcept {
@@ -437,6 +462,7 @@ void AsioExclusiveSink::Close() noexcept {
 }
 
 void AsioExclusiveSink::ReleaseDriver() noexcept {
+    driverStarted_ = false;
     if (driver_) {
         const auto disposed = driver_->disposeBuffers();
         NotifyLifecycle(AudioSinkLifecycleEvent::AsioBuffersDisposed,

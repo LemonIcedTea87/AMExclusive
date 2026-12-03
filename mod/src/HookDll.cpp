@@ -939,7 +939,7 @@ ammod::audio_v2::LocalPlaybackTuning ReadLocalPlaybackTuning() {
     tuning.timerResolution100ns = number(L"timer_100ns", 0);
     tuning.dedicatedCore = flag(L"dedicated_core", 0);
     tuning.processPriority = flag(L"process_priority", 0);
-    tuning.disableThreadBoost = flag(L"disable_thread_boost", 1);
+    tuning.disableThreadBoost = flag(L"disable_thread_boost", 0);
     tuning.largePages = flag(L"large_pages", 0);
     tuning.maxQueueBlocks = number(L"max_queue_blocks", 4096);
     tuning.Clamp();

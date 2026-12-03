@@ -300,12 +300,17 @@ HRESULT RemoteSink::Start(IIntegerPcmSource& source) noexcept {
     if (fallback_) return fallback_->Start(source);
 
     if (!ring_.Attached() || pipe_ == INVALID_HANDLE_VALUE) return E_UNEXPECTED;
+    if (pumpThread_ || pumpStopEvent_ || source_) StopPump();
     source_ = &source;
     stopPump_.store(false, std::memory_order_release);
     eosSubmitted_.store(false, std::memory_order_release);
     pumpStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     pumpThread_ = CreateThread(nullptr, 0, &RemoteSink::PumpThreadThunk, this, 0, nullptr);
     if (!pumpThread_) {
+        if (pumpStopEvent_) {
+            CloseHandle(pumpStopEvent_);
+            pumpStopEvent_ = nullptr;
+        }
         source_ = nullptr;
         return HRESULT_FROM_WIN32(GetLastError());
     }
@@ -317,12 +322,7 @@ HRESULT RemoteSink::Start(IIntegerPcmSource& source) noexcept {
         reply.type == static_cast<std::uint32_t>(HostMessageType::StartResult) &&
         SUCCEEDED(reply.result);
     if (!ok) {
-        stopPump_.store(true, std::memory_order_release);
-        if (pumpStopEvent_) SetEvent(pumpStopEvent_);
-        WaitForSingleObject(pumpThread_, 2000);
-        CloseHandle(pumpThread_);
-        pumpThread_ = nullptr;
-        source_ = nullptr;
+        StopPump();
         return FAILED(reply.result) ? reply.result : E_UNEXPECTED;
     }
     ring_.MarkHostState(2);
@@ -330,22 +330,7 @@ HRESULT RemoteSink::Start(IIntegerPcmSource& source) noexcept {
     return S_OK;
 }
 
-void RemoteSink::Pause() noexcept {
-    if (fallback_) {
-        fallback_->Pause();
-        return;
-    }
-    HostMessage pause{};
-    pause.type = static_cast<std::uint32_t>(HostMessageType::Pause);
-    (void)Request(pause);
-    state_.store(AudioSinkState::Open, std::memory_order_release);
-}
-
-void RemoteSink::Stop() noexcept {
-    if (fallback_) {
-        fallback_->Stop();
-        return;
-    }
+void RemoteSink::StopPump() noexcept {
     stopPump_.store(true, std::memory_order_release);
     if (pumpStopEvent_) SetEvent(pumpStopEvent_);
     if (pumpThread_) {
@@ -358,11 +343,37 @@ void RemoteSink::Stop() noexcept {
         pumpStopEvent_ = nullptr;
     }
     source_ = nullptr;
+}
+
+void RemoteSink::Pause() noexcept {
+    if (fallback_) {
+        fallback_->Pause();
+        return;
+    }
+    // Quiesce the hook-side pump so paused PCM stops draining out of PcmQueue
+    // into the cross-process ring before ResumeEndpoint() restarts the host.
+    StopPump();
+    if (pipe_ != INVALID_HANDLE_VALUE) {
+        HostMessage pause{};
+        pause.type = static_cast<std::uint32_t>(HostMessageType::Pause);
+        (void)Request(pause);
+    }
+    ring_.MarkHostState(1);
+    state_.store(AudioSinkState::Open, std::memory_order_release);
+}
+
+void RemoteSink::Stop() noexcept {
+    if (fallback_) {
+        fallback_->Stop();
+        return;
+    }
+    StopPump();
     if (pipe_ != INVALID_HANDLE_VALUE) {
         HostMessage stop{};
         stop.type = static_cast<std::uint32_t>(HostMessageType::Stop);
         (void)Request(stop);
     }
+    ring_.MarkHostState(1);
     state_.store(AudioSinkState::Open, std::memory_order_release);
 }
 

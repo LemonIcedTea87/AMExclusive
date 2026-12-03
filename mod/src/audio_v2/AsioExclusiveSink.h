@@ -98,6 +98,7 @@ private:
     long driverSampleType_{asio::ASIOSTInt32LSB};
     std::atomic<std::uint32_t> appliedSampleRate_{};
     bool comInitialized_{};
+    bool driverStarted_{};
 
     IIntegerPcmSource* source_{};
     std::atomic<bool> running_{};

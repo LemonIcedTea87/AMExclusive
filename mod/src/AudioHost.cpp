@@ -216,7 +216,7 @@ ammod::audio_v2::LocalPlaybackTuning ReadTuning() noexcept {
     tuning.timerResolution100ns = number(L"timer_100ns", 0);
     tuning.dedicatedCore = number(L"dedicated_core", 0) != 0;
     tuning.processPriority = number(L"process_priority", 0) != 0;
-    tuning.disableThreadBoost = number(L"disable_thread_boost", 1) != 0;
+    tuning.disableThreadBoost = number(L"disable_thread_boost", 0) != 0;
     tuning.largePages = number(L"large_pages", 0) != 0;
     tuning.maxQueueBlocks = number(L"max_queue_blocks", 4096);
     tuning.Clamp();
@@ -367,6 +367,7 @@ void ServeClient(HostState& state) noexcept {
             break;
         case HostMessageType::Pause:
             if (state.sink) state.sink->Pause();
+            Log(L"pause ok");
             break;
         case HostMessageType::Stop:
             if (state.sink) state.sink->Stop();

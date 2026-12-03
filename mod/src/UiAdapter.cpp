@@ -2037,7 +2037,7 @@ void PersistOutputSettings(const OutputSettings& settings) {
     }
 }
 
-// Writes only the three panel-owned keys. process_priority and
+// Writes only the panel-owned keys. process_priority, disable_thread_boost and
 // max_queue_blocks stay hand-editable and are preserved as-is. The hook reads
 // this section on the next SetOutputTarget, and the save path restarts the
 // current track, which is the generation boundary where it takes effect.
@@ -2069,7 +2069,6 @@ void PersistLocalTuning() {
     WriteIniText(L"local", L"timer_100ns", system ? L"5000" : L"0");
     WriteIniText(L"local", L"dedicated_core", system ? L"1" : L"0");
     WriteIniText(L"local", L"large_pages", system ? L"1" : L"0");
-    WriteIniText(L"local", L"disable_thread_boost", L"1");
     Log(L"ui local tuning saved enabled=" + std::to_wstring(enabled ? 1 : 0) +
         L" reservoirMs=" + std::to_wstring(kReservoirMs[index]) +
         L" system=" + std::to_wstring(system ? 1 : 0));
